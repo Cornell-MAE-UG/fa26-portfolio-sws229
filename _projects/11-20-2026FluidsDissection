@@ -2,6 +2,9 @@
 layout: project
 title: Fluids Mechanical Dissection
 description: Fluids analysis on a household box fan.
+technologies:
+  - Fusion 360
+  - XFOIL
 image: /assets/images/BoxFanMain.jpeg
 file: /assets/images/BoxFanMain.jpeg
 ---
