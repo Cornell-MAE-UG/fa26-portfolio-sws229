@@ -39,26 +39,46 @@ This project compares the temperature response of a conventional electric kettle
 
 The conventional kettle applies heater power without measuring the water temperature. The feedback design compares the desired temperature with the measured temperature, then uses the resulting error to adjust heater power.
 
-<div class="kettle-diagrams" role="group" aria-label="Kettle control system diagrams">
-  <div class="kettle-diagram">
-    <strong>Conventional kettle</strong>
-    <div class="kettle-flow"><span>Heater power</span><b aria-hidden="true">→</b><span>Kettle + water</span><b aria-hidden="true">→</b><span>Water temperature</span></div>
-    <p>Heat loss to the room acts as a disturbance. The heater shuts off at the boiling threshold.</p>
-  </div>
-  <div class="kettle-diagram">
-    <strong>PID-controlled kettle</strong>
-    <div class="kettle-flow"><span>Temperature target</span><b aria-hidden="true">→</b><span>PID controller</span><b aria-hidden="true">→</b><span>Heater + water</span></div>
-    <p>A temperature sensor feeds the measured water temperature back to the controller.</p>
-  </div>
-</div>
+<figure class="kettle-figure">
+  <img src="{{ '/assets/images/kettle/block-diagrams.png' | relative_url }}" alt="Original open-loop and PID-controlled kettle block diagrams, including the heater, heat-loss disturbance, thermal plant, temperature sensor, and feedback path">
+  <figcaption>Open-loop and PID-controlled closed-loop block diagrams from the group report.</figcaption>
+</figure>
 
 ## Open-loop model
 
-For the conventional kettle, the thermal balance is modeled as
+The report's governing heat balance is
 
-`C dT/dt = P_in - UA(T - T_a)`
+<div class="kettle-equation">\[
+m c_p \frac{dT}{dt} = \frac{dQ_{\mathrm{in}}}{dt} - \frac{dQ_{\mathrm{out}}}{dt}
+\]</div>
 
-where `T` is the water temperature, `T_a` is room temperature, `C` is the combined heat capacity of the water and kettle, `P_in` is heater power, and `UA` represents heat transfer to the surroundings. The baseline kettle runs at full power until the boiling threshold, then switches off.
+For the conventional kettle, the input heat rate is set by the heater power. Heat loss to the surroundings is modeled with Newton's law of cooling:
+
+<div class="kettle-equation">\[
+\dot Q_{\mathrm{out}} = h A_s \bigl(T(t)-T_\infty\bigr)
+\]</div>
+
+Here, &#92;(m&#92;) is the water mass, &#92;(c_p&#92;) is its specific heat, &#92;(h&#92;) is the heat-transfer coefficient, &#92;(A_s&#92;) is the heated surface area, and &#92;(T_\infty&#92;) is ambient temperature.
+
+The open-loop state is the water temperature, &#92;(x_1=T(t)&#92;). The lumped thermal model used by the interactive simulation is
+
+<div class="kettle-equation">\[
+C_{\mathrm{th}}\frac{dT}{dt}=P_{\mathrm{in}}-UA\bigl(T-T_a\bigr)
+\]</div>
+
+where &#92;(C_{\mathrm{th}}&#92;) is the combined heat capacity of the water and kettle and &#92;(UA&#92;) is the overall heat-loss coefficient.
+
+<figure class="kettle-figure">
+  <img src="{{ '/assets/images/kettle/conventional-response.png' | relative_url }}" alt="Conventional kettle temperature response from the report, rising to the boiling shutoff temperature before cooling">
+  <figcaption>Conventional kettle temperature response from the report.</figcaption>
+</figure>
+
+<figure class="kettle-figure">
+  <img src="{{ '/assets/images/kettle/water-volume-response.png' | relative_url }}" alt="Heating response comparison for 0.5, 1.0, and 1.7 liters of water">
+  <figcaption>Effect of water volume on the heating response.</figcaption>
+</figure>
+
+The baseline kettle runs at full power until the boiling threshold, then switches off.
 
 The model's reported open-loop performance is:
 
@@ -73,7 +93,13 @@ The model's reported open-loop performance is:
 
 ## Closed-loop model
 
-The controller uses the temperature error `e(t) = Tset - T(t)` to adjust the heat input. Its proportional, integral, and derivative terms respond to present error, accumulated error, and the measured rate of temperature change. In practice, the heater power is limited to the kettle's available range.
+The controller uses the temperature error &#92;(e(t)=T_{\mathrm{desired}}-T(t)&#92;) to adjust the heat input. Its proportional, integral, and derivative terms respond to present error, accumulated error, and the rate of temperature change:
+
+<div class="kettle-equation">\[
+u(t)=-K_pT(t)+K_i\int_0^t e(\tau)\,d\tau-K_d\frac{dT}{dt}
+\]</div>
+
+In the report's closed-loop state-space model, &#92;(x_1=e(t)&#92;), &#92;(x_2=\int_0^t e(\tau)\,d\tau&#92;), and the output is &#92;(y=T_{\mathrm{desired}}-x_1&#92;). In practice, heater power is limited to the kettle's available range.
 
 The final gains reported by the team are:
 
@@ -85,29 +111,76 @@ The final gains reported by the team are:
 
 The selected response was characterized by a natural frequency of 0.02425 rad/s and damping ratio of 0.71.
 
+<figure class="kettle-figure">
+  <img src="{{ '/assets/images/kettle/gain-effects.png' | relative_url }}" alt="Report plots showing the effects of proportional, integral, derivative, and heater-power gains on kettle temperature">
+  <figcaption>Temperature response as the proportional, integral, derivative, and heater-power gains change.</figcaption>
+</figure>
+
+<figure class="kettle-figure">
+  <img src="{{ '/assets/images/kettle/damping-frequency-effects.png' | relative_url }}" alt="Report plots showing the effects of damping ratio and natural frequency on kettle temperature">
+  <figcaption>Response changes with damping ratio and natural frequency.</figcaption>
+</figure>
+
 ## Transfer functions
 
-For the thermal balance above, the open-loop plant from heater power to water temperature is
+The report derives the open-loop plant and the PID-controlled closed-loop transfer function. The baseline kettle plant is
 
-`G(s) = T(s)/P_in(s) = 1/(Cs + UA)`
+<div class="kettle-equation">\[
+G(s)=\frac{T(s)}{P_{\mathrm{in}}(s)}=\frac{1500}{4380s+3}
+\]</div>
 
-With feedback, the controller acts on the difference between the setpoint and sensor measurement. This changes the system from a fixed heater input to a temperature-dependent command; heater saturation and the kettle shutoff are nonlinear limits not represented by the basic transfer-function form.
+The closed-loop transfer function in the report is
+
+<div class="kettle-equation">\[
+G_{\mathrm{CL}}(s)=
+\frac{K K_d s^2+K K_p s+K K_i}
+{(C_{\mathrm{th}}+K K_d)s^2+(hA+K K_p)s+K K_i}
+\]</div>
+
+The handwritten derivation from the report is included below for reference.
+
+<figure class="kettle-figure kettle-figure-narrow">
+  <img src="{{ '/assets/images/kettle/transfer-functions.png' | relative_url }}" alt="Handwritten open-loop and PID closed-loop transfer-function derivations from the report">
+  <figcaption>Original transfer-function derivation.</figcaption>
+</figure>
+
+With feedback, the controller acts on the difference between the setpoint and sensor measurement. Heater saturation and the kettle shutoff are nonlinear limits not represented by the basic transfer-function form.
 
 ## Open-loop response
 
-The open-loop analysis uses a first-order thermal model based on a conventional electric kettle. The plots below show the model's frequency response and a simulated temperature response; they are numerical results, not experimental measurements.
+The report's open-loop frequency response is shown below. These are modeled results, not experimental measurements.
+
+<figure class="kettle-figure">
+  <img src="{{ '/assets/images/kettle/bode-response.png' | relative_url }}" alt="Open-loop Bode plot showing kettle thermal plant magnitude and phase versus frequency">
+  <figcaption>Open-loop Bode plot of the thermal plant.</figcaption>
+</figure>
 
 <div class="kettle-embed kettle-embed-bode">
-  <iframe title="Open-loop kettle frequency response" src="{{ '/assets/kettle-simulator.html?view=bode' | relative_url }}" loading="lazy"></iframe>
+  <iframe title="Interactive open-loop kettle frequency response" src="{{ '/assets/kettle-simulator.html?view=bode' | relative_url }}" loading="lazy"></iframe>
 </div>
 
 ## PID analysis
 
 Changing the controller gains affects both how quickly the kettle approaches its target and how much the response overshoots. A faster response is not always preferable: excessive overshoot or heater cycling can undermine temperature regulation. The interactive model makes the gain and thermal assumptions adjustable so their effects can be explored directly.
 
+For the second-order approximation, the report relates natural frequency and damping ratio to the model coefficients:
+
+<div class="kettle-equation">\[
+\omega_n=\sqrt{\frac{K K_i}{C_{\mathrm{th}}+K K_d}},
+\qquad
+\zeta=\frac{hA+K K_p}{2\sqrt{K K_i(C_{\mathrm{th}}+K K_d)}}
+\]</div>
+
+The report estimates the 2% settling time as &#92;(t_s\approx 4/(\zeta\omega_n)&#92;), with percent overshoot &#92;(e^{-\pi\zeta/\sqrt{1-\zeta^2}}\times100\%&#92;).
+
 ## Interactive tuning
 
 The simulator starts with the report's final PID gains. Adjust the sliders to compare the conventional kettle with feedback control. Heater power, water mass, heat loss, target temperature, ambient temperature, and derivative filtering are also adjustable.
+
+<figure class="kettle-figure kettle-figure-narrow">
+  <img src="{{ '/assets/images/kettle/tuned-response.png' | relative_url }}" alt="Report comparison of open-loop kettle temperature and the tuned PID response">
+  <figcaption>Original comparison of the open-loop kettle and tuned PID response.</figcaption>
+</figure>
 
 <div class="kettle-embed kettle-embed-tuning">
   <iframe title="Interactive tea kettle PID tuning simulator" src="{{ '/assets/kettle-simulator.html?view=tuning' | relative_url }}" loading="lazy"></iframe>
@@ -127,20 +200,25 @@ The project applies energy balances, block diagrams, transfer functions, state-s
 .kettle-report { line-height: 1.65; }
 .kettle-report h2 { margin-top: 2rem; }
 .kettle-report h3 { margin-top: 1.5rem; }
-.kettle-diagrams { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 1rem; margin: 1rem 0 1.5rem; }
-.kettle-diagram { border: 1px solid #d5dfd1; border-radius: 10px; padding: 1rem; background: rgba(255,255,255,.55); }
-.kettle-flow { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .45rem; margin: .9rem 0; }
-.kettle-flow span { border: 1px solid #8da7a4; border-radius: 7px; padding: .4rem .55rem; background: #fff; text-align: center; }
-.kettle-flow b { color: #598392; }
-.kettle-diagram p { margin-bottom: 0; font-size: .94rem; }
+.kettle-figure { margin: 1.25rem 0 1.75rem; }
+.kettle-figure img { display: block; width: 100%; height: auto; margin: 0 auto; }
+.kettle-figure figcaption { margin-top: .45rem; text-align: center; color: #59656a; font-size: .9rem; }
+.kettle-figure-narrow img { max-width: 700px; }
+.kettle-equation { margin: 1rem 0; overflow-x: auto; text-align: center; }
 .kettle-embed { margin: 1rem 0 1.5rem; }
 .kettle-embed iframe { display: block; width: 100%; border: 1px solid #d5dfd1; border-radius: 10px; background: #fff; }
 .kettle-embed-bode iframe { height: 610px; }
 .kettle-embed-tuning iframe { height: 1110px; }
 @media (max-width: 600px) {
-  .kettle-flow { flex-direction: column; }
-  .kettle-flow b { transform: rotate(90deg); }
   .kettle-embed-bode iframe { height: 700px; }
   .kettle-embed-tuning iframe { height: 1700px; }
 }
 </style>
+
+<script>
+window.MathJax = {
+  tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']] },
+  options: { renderActions: { addMenu: [] } }
+};
+</script>
+<script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>

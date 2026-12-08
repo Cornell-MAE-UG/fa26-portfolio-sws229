@@ -37,9 +37,9 @@
 </head>
 <body>
 <main>
-  <section id="bode" class="charts" aria-label="Open-loop frequency response">
-    <div class="plot"><h2>Open-loop magnitude</h2><canvas id="magnitude" aria-label="Open-loop frequency response magnitude"></canvas></div>
-    <div class="plot"><h2>Open-loop phase</h2><canvas id="phase" aria-label="Open-loop frequency response phase"></canvas></div>
+  <section id="bode" class="charts" aria-label="Open-loop Bode plots">
+    <div class="plot"><h2>Bode magnitude</h2><canvas id="magnitude" aria-label="Open-loop Bode magnitude"></canvas></div>
+    <div class="plot"><h2>Bode phase</h2><canvas id="phase" aria-label="Open-loop Bode phase"></canvas></div>
   </section>
   <section id="tuning" class="panel">
     <div class="head">
@@ -272,15 +272,15 @@
       const frequencies = Array.from({ length: 121 }, (_, i) => -5 + i * 4 / 120);
       const magnitude = frequencies.map(logFrequency => {
         const omega = 10 ** logFrequency;
-        return [logFrequency, 20 * Math.log10(1 / Math.hypot(state.loss, capacity * omega))];
+        return [logFrequency, 20 * Math.log10(state.power / Math.hypot(state.loss, capacity * omega))];
       });
       const phase = frequencies.map(logFrequency => {
         const omega = 10 ** logFrequency;
         return [logFrequency, -Math.atan2(capacity * omega, state.loss) * 180 / Math.PI];
       });
-      draw(byId("magnitude"), [{ name: "Thermal plant", points: magnitude, color: palette.pid }],
-        { xMin: -5, xMax: -1, yMin: -80, yMax: 0, xLabel: "Frequency (rad/s)", yLabel: "Magnitude (dB)", xFormat: value => `10^${value.toFixed(0)}` });
-      draw(byId("phase"), [{ name: "Thermal plant", points: phase, color: palette.open }],
+      draw(byId("magnitude"), [{ name: "Open-loop plant", points: magnitude, color: palette.pid }],
+        { xMin: -5, xMax: -1, yMin: 0, yMax: 60, xLabel: "Frequency (rad/s)", yLabel: "Magnitude (dB)", xFormat: value => `10^${value.toFixed(0)}` });
+      draw(byId("phase"), [{ name: "Open-loop plant", points: phase, color: palette.pid }],
         { xMin: -5, xMax: -1, yMin: -90, yMax: 0, xLabel: "Frequency (rad/s)", yLabel: "Phase (degrees)", xFormat: value => `10^${value.toFixed(0)}` });
       return;
     }
