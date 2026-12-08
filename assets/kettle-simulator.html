@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tea kettle PID simulator</title>
+  <style>
+    :root { color-scheme: light; font: 15px/1.5 system-ui, sans-serif; color: #183036; background: #fff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1080px; margin: auto; padding: 14px; }
+    h1, h2, p { margin: 0 0 .65rem; }
+    h1 { font-size: 1.35rem; }
+    h2 { font-size: 1rem; }
+    p, small { color: #53676b; }
+    .panel, .plot { border: 1px solid #d7e1df; border-radius: 10px; padding: 14px; background: #fff; }
+    .head { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
+    button { border: 1px solid #8da7a4; border-radius: 6px; background: #eff6e0; color: #183036; padding: .45rem .8rem; font: inherit; cursor: pointer; }
+    button:focus-visible, input:focus-visible { outline: 2px solid #598392; outline-offset: 2px; }
+    .controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem 1rem; margin: 1rem 0; }
+    .control label { display: block; font-size: .83rem; font-weight: 650; margin-bottom: .2rem; }
+    .control-row { display: flex; gap: .5rem; align-items: center; }
+    input[type=range] { width: 100%; min-width: 0; accent-color: #598392; }
+    input[type=number] { width: 82px; padding: .3rem; border: 1px solid #bac9c6; border-radius: 5px; font: inherit; }
+    .control small { font-size: .72rem; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .55rem; margin: 1rem 0; }
+    .metric { padding: .55rem .65rem; border-radius: 7px; background: #eff6e0; }
+    .metric span, .metric strong { display: block; }
+    .metric span { color: #53676b; font-size: .72rem; }
+    .metric strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
+    .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+    canvas { display: block; width: 100%; height: 275px; }
+    .note { margin-top: .8rem; padding: .65rem .8rem; background: #f5f8f6; border-left: 3px solid #598392; font-size: .78rem; }
+    @media (max-width: 700px) { .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); } .charts { grid-template-columns: 1fr; } }
+    @media (max-width: 420px) { main { padding: 9px; } .controls { grid-template-columns: 1fr; } .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .panel, .plot { padding: 10px; } }
+  </style>
+</head>
+<body>
+<main>
+  <section id="bode" class="charts" aria-label="Open-loop frequency response">
+    <div class="plot"><h2>Open-loop magnitude</h2><canvas id="magnitude" aria-label="Open-loop frequency response magnitude"></canvas></div>
+    <div class="plot"><h2>Open-loop phase</h2><canvas id="phase" aria-label="Open-loop frequency response phase"></canvas></div>
+  </section>
+  <section id="tuning" class="panel">
+    <div class="head">
+      <div><h1>Open-loop kettle vs. PID control</h1><p>Change a parameter to recalculate the temperature model. Reset restores the report's final gains.</p></div>
+      <button id="reset" type="button">Reset</button>
+    </div>
+    <div id="controls" class="controls"></div>
+    <div id="metrics" class="metrics" aria-live="polite"></div>
+    <div class="charts">
+      <div class="plot"><h2>Water temperature</h2><canvas id="temperature" aria-label="Conventional and PID-controlled kettle temperature over time"></canvas></div>
+      <div class="plot"><h2>PID heater command</h2><canvas id="powerChart" aria-label="PID heater power over time"></canvas></div>
+    </div>
+    <p class="note"><strong>Model assumptions:</strong> The simulator uses a lumped thermal balance <code>C dT/dt = P - UA(T - Ta)</code>, a 0–heater-limit power constraint, and a one-time shutoff at 100°C for the conventional kettle. The defaults are illustrative model inputs, not measured performance. Pole estimates use the unsaturated linearized model; simulated curves include power limits.</p>
+  </section>
+</main>
+<script>
+"use strict";
+(() => {
+  const defaults = { kp: 148.514, ki: 2.5875, kd: 20, power: 1500, mass: 1, loss: 3, target: 80, ambient: 20, filter: 4 };
+  const definitions = [
+    ["kp", "Proportional gain Kp", 0, 1000, .001, "W/°C"],
+    ["ki", "Integral gain Ki", 0, 25, .0001, "W/(°C·s)"],
+    ["kd", "Derivative gain Kd", 0, 4000, 1, "W·s/°C"],
+    ["power", "Maximum heater power", 500, 2500, 50, "W"],
+    ["mass", "Water mass", .25, 1.7, .05, "kg"],
+    ["loss", "Heat-loss coefficient UA", 1, 15, .1, "W/°C"],
+    ["target", "Temperature target", 40, 95, 1, "°C"],
+    ["ambient", "Ambient temperature", 10, 30, 1, "°C"],
+    ["filter", "Derivative filter time", .2, 20, .2, "s"]
+  ];
+  const palette = { open: "#c05b45", pid: "#39899a", power: "#7958b6" };
+  const state = { ...defaults };
+  const dt = .2, duration = 1800;
+  const byId = id => document.getElementById(id);
+  const heatCapacity = () => 4180 * state.mass + 200;
+  const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
+  const format = (x, digits = 2) => Number.isFinite(x) ? x.toFixed(digits) : "—";
+  const view = new URLSearchParams(location.search).get("view");
+  if (view === "bode") byId("tuning").hidden = true;
+  else byId("bode").hidden = true;
+
+  function makeControls() {
+    const root = byId("controls");
+    for (const [key, label, min, max, step, unit] of definitions) {
+      const wrapper = document.createElement("div");
+      wrapper.className = "control";
+      const caption = document.createElement("label");
+      caption.htmlFor = `range-${key}`;
+      caption.textContent = label;
+      const row = document.createElement("div");
+      row.className = "control-row";
+      const slider = document.createElement("input");
+      slider.type = "range";
+      slider.id = `range-${key}`;
+      slider.min = min;
+      slider.max = max;
+      slider.step = step;
+      slider.value = state[key];
+      slider.setAttribute("aria-label", label);
+      const number = document.createElement("input");
+      number.type = "number";
+      number.id = `number-${key}`;
+      number.min = min;
+      number.max = max;
+      number.step = "any";
+      number.value = state[key];
+      number.setAttribute("aria-label", `${label} value`);
+      const unitLabel = document.createElement("small");
+      unitLabel.textContent = unit;
+      row.append(slider, number);
+      wrapper.append(caption, row, unitLabel);
+      root.append(wrapper);
+      slider.addEventListener("input", () => {
+        state[key] = Number(slider.value);
+        number.value = slider.value;
+        scheduleRender();
+      });
+      number.addEventListener("change", () => {
+        const value = Number(number.value);
+        if (Number.isFinite(value) && value >= min && value <= max) {
+          state[key] = value;
+          slider.value = String(value);
+          scheduleRender();
+        } else {
+          number.value = String(state[key]);
+        }
+      });
+    }
+  }
+
+  function openLoopAt(time) {
+    const capacity = heatCapacity(), tau = capacity / state.loss;
+    const equilibrium = state.ambient + state.power / state.loss;
+    const boilTime = equilibrium > 100
+      ? -tau * Math.log((100 - equilibrium) / (state.ambient - equilibrium))
+      : Infinity;
+    if (time <= boilTime) return equilibrium + (state.ambient - equilibrium) * Math.exp(-time / tau);
+    return state.ambient + (100 - state.ambient) * Math.exp(-(time - boilTime) / tau);
+  }
+
+  function simulate() {
+    let temp = state.ambient, prior = temp, integral = 0, filteredRate = 0;
+    let peak = temp, lastOutside = -1, riseStart = NaN, riseEnd = NaN, energy = 0;
+    const temperatures = [], powers = [];
+    const band = .02 * (state.target - state.ambient);
+    const capacity = heatCapacity(), samples = Math.round(duration / dt);
+    for (let i = 0; i <= samples; i++) {
+      const time = i * dt, error = state.target - temp;
+      peak = Math.max(peak, temp);
+      if (Math.abs(error) > band) lastOutside = i;
+      if (!Number.isFinite(riseStart) && temp >= state.ambient + .1 * (state.target - state.ambient)) riseStart = time;
+      if (!Number.isFinite(riseEnd) && temp >= state.ambient + .9 * (state.target - state.ambient)) riseEnd = time;
+      const measuredRate = (temp - prior) / dt;
+      filteredRate += dt / (state.filter + dt) * (measuredRate - filteredRate);
+      const unconstrained = -state.kp * temp + state.ki * integral - state.kd * filteredRate;
+      if ((unconstrained >= 0 && unconstrained <= state.power) ||
+          (unconstrained < 0 && error > 0) ||
+          (unconstrained > state.power && error < 0)) integral += dt * error;
+      const heater = clamp(-state.kp * temp + state.ki * integral - state.kd * filteredRate, 0, state.power);
+      if (i % 15 === 0) {
+        temperatures.push([time / 60, temp]);
+        powers.push([time / 60, heater]);
+      }
+      if (i < samples) {
+        energy += heater * dt;
+        prior = temp;
+        temp += dt * (heater - state.loss * (temp - state.ambient)) / capacity;
+      }
+    }
+    const wn = Math.sqrt(state.ki / (capacity + state.kd));
+    const zeta = state.ki > 0
+      ? (state.loss + state.kp) / (2 * Math.sqrt(state.ki * (capacity + state.kd)))
+      : Infinity;
+    return {
+      temperatures, powers, overshoot: Math.max(0, peak - state.target),
+      overshootPercent: 100 * Math.max(0, peak - state.target) / (state.target - state.ambient),
+      settling: lastOutside < 0 ? 0 : (lastOutside + 1) * dt,
+      rise: riseEnd - riseStart, finalError: state.target - temp,
+      energy: energy / 1000, wn, zeta
+    };
+  }
+
+  function addMetric(label, value) {
+    const item = document.createElement("div");
+    item.className = "metric";
+    const caption = document.createElement("span");
+    caption.textContent = label;
+    const output = document.createElement("strong");
+    output.textContent = value;
+    item.append(caption, output);
+    byId("metrics").append(item);
+  }
+
+  function draw(canvas, series, options = {}) {
+    const box = canvas.getBoundingClientRect();
+    const ratio = window.devicePixelRatio || 1;
+    if (box.width < 5) return;
+    canvas.width = Math.round(box.width * ratio);
+    canvas.height = Math.round(box.height * ratio);
+    const ctx = canvas.getContext("2d");
+    ctx.scale(ratio, ratio);
+    const width = box.width, height = box.height;
+    const left = 58, right = 12, top = 14, bottom = 38;
+    const graphWidth = width - left - right, graphHeight = height - top - bottom;
+    const xMin = options.xMin ?? 0, xMax = options.xMax ?? 30;
+    const allY = series.flatMap(line => line.points.map(point => point[1]));
+    const yMin = options.yMin ?? Math.min(...allY), yMax = options.yMax ?? Math.max(...allY);
+    const yRange = yMax - yMin || 1;
+    const x = value => left + (value - xMin) / (xMax - xMin) * graphWidth;
+    const y = value => top + (yMax - value) / yRange * graphHeight;
+    ctx.font = "11px system-ui, sans-serif";
+    ctx.strokeStyle = "#e3e9e7";
+    ctx.fillStyle = "#53676b";
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 5; i++) {
+      const yy = top + graphHeight * i / 5;
+      const value = yMax - yRange * i / 5;
+      ctx.beginPath(); ctx.moveTo(left, yy); ctx.lineTo(width - right, yy); ctx.stroke();
+      ctx.textAlign = "right"; ctx.textBaseline = "middle";
+      ctx.fillText(options.yFormat ? options.yFormat(value) : value.toFixed(0), left - 6, yy);
+    }
+    for (let i = 0; i <= 5; i++) {
+      const xx = left + graphWidth * i / 5;
+      const value = xMin + (xMax - xMin) * i / 5;
+      ctx.beginPath(); ctx.moveTo(xx, top); ctx.lineTo(xx, top + graphHeight); ctx.stroke();
+      ctx.textAlign = "center"; ctx.textBaseline = "top";
+      ctx.fillText(options.xFormat ? options.xFormat(value) : value.toFixed(0), xx, top + graphHeight + 5);
+    }
+    if (options.reference !== undefined) {
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = "#8b9997";
+      ctx.beginPath(); ctx.moveTo(left, y(options.reference)); ctx.lineTo(width - right, y(options.reference)); ctx.stroke();
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.beginPath(); ctx.rect(left, top, graphWidth, graphHeight); ctx.clip();
+    for (const line of series) {
+      ctx.strokeStyle = line.color;
+      ctx.lineWidth = 2.4;
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      line.points.forEach((point, index) => {
+        if (index === 0) ctx.moveTo(x(point[0]), y(point[1]));
+        else ctx.lineTo(x(point[0]), y(point[1]));
+      });
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.fillStyle = "#394e52";
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(options.xLabel ?? "Time (minutes)", left + graphWidth / 2, height - 1);
+    ctx.save();
+    ctx.translate(12, top + graphHeight / 2); ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText(options.yLabel ?? "", 0, 0);
+    ctx.restore();
+    let legendX = left;
+    for (const line of series) {
+      ctx.fillStyle = line.color; ctx.fillRect(legendX, height - 16, 13, 3);
+      ctx.fillStyle = "#53676b"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText(line.name, legendX + 18, height - 14);
+      legendX += ctx.measureText(line.name).width + 37;
+    }
+  }
+
+  function render() {
+    if (view === "bode") {
+      const capacity = heatCapacity();
+      const frequencies = Array.from({ length: 121 }, (_, i) => -5 + i * 4 / 120);
+      const magnitude = frequencies.map(logFrequency => {
+        const omega = 10 ** logFrequency;
+        return [logFrequency, 20 * Math.log10(1 / Math.hypot(state.loss, capacity * omega))];
+      });
+      const phase = frequencies.map(logFrequency => {
+        const omega = 10 ** logFrequency;
+        return [logFrequency, -Math.atan2(capacity * omega, state.loss) * 180 / Math.PI];
+      });
+      draw(byId("magnitude"), [{ name: "Thermal plant", points: magnitude, color: palette.pid }],
+        { xMin: -5, xMax: -1, yMin: -80, yMax: 0, xLabel: "Frequency (rad/s)", yLabel: "Magnitude (dB)", xFormat: value => `10^${value.toFixed(0)}` });
+      draw(byId("phase"), [{ name: "Thermal plant", points: phase, color: palette.open }],
+        { xMin: -5, xMax: -1, yMin: -90, yMax: 0, xLabel: "Frequency (rad/s)", yLabel: "Phase (degrees)", xFormat: value => `10^${value.toFixed(0)}` });
+      return;
+    }
+    const result = simulate();
+    byId("metrics").replaceChildren();
+    addMetric("Natural frequency", `${format(result.wn, 5)} rad/s`);
+    addMetric("Damping ratio", format(result.zeta, 3));
+    addMetric("2% settling time", result.settling ? `${format(result.settling, 1)} s` : "Not settled");
+    addMetric("Overshoot", `${format(result.overshootPercent, 2)}%`);
+    addMetric("Peak above target", `${format(result.overshoot, 2)} °C`);
+    addMetric("Final error (30 min)", `${format(result.finalError, 3)} °C`);
+    addMetric("Energy (30 min)", `${format(result.energy, 1)} kJ`);
+    addMetric("Rise time (10–90%)", `${format(result.rise, 1)} s`);
+    const open = Array.from({ length: 601 }, (_, i) => [i * 3 / 60, openLoopAt(i * 3)]);
+    const minTemp = Math.min(state.ambient, ...result.temperatures.map(point => point[1]));
+    const maxTemp = Math.max(state.target + 5, ...result.temperatures.map(point => point[1]));
+    draw(byId("temperature"), [
+      { name: "Conventional", points: open, color: palette.open },
+      { name: "PID", points: result.temperatures, color: palette.pid }
+    ], { yMin: Math.floor(minTemp / 10) * 10, yMax: Math.ceil(maxTemp / 10) * 10,
+      reference: state.target, yLabel: "Temperature (°C)" });
+    draw(byId("powerChart"), [{ name: "Heater power", points: result.powers, color: palette.power }],
+      { yMin: 0, yMax: state.power, yLabel: "Power (W)" });
+  }
+
+  let queued = false;
+  function scheduleRender() {
+    if (!queued) {
+      queued = true;
+      requestAnimationFrame(() => { queued = false; render(); });
+    }
+  }
+  byId("reset").addEventListener("click", () => {
+    Object.assign(state, defaults);
+    for (const [key] of definitions) {
+      byId(`range-${key}`).value = state[key];
+      byId(`number-${key}`).value = state[key];
+    }
+    render();
+  });
+  if (view !== "bode") makeControls();
+  render();
+  new ResizeObserver(scheduleRender).observe(document.querySelector("main"));
+})();
+</script>
+</body>
+</html>
