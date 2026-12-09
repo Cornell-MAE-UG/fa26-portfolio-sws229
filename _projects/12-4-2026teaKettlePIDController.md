@@ -31,10 +31,10 @@ Our group, all avid tea drinkers, decided to come together to solve the 8th mill
 
 | Student | Task/Role
 |---|---|---|
-| Kate Collard | MATLAB of PID controller and math behind it
-| Annika Terezakis | Calculations of the current model
-| Ari Ben-Zvi | Block diagrams of open-loop (current model), PID model, transfer functions
-| Sam Smiley | Feedback control law, steady-state behavior, state-space model
+| Kate Collard: | MATLAB of PID controller and math behind it
+| Annika Terezakis: | Calculations of the current model
+| Ari Ben-Zvi: | Block diagrams of open-loop (current model), PID model, transfer functions
+| Sam Smiley: | Feedback control law, steady-state behavior, state-space model
 
 ## Block diagram:
 
