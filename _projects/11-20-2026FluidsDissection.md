@@ -1,12 +1,13 @@
 
 ---
 layout: project
-title: Fluids Mechanical Dissection
-description: Fluids analysis on a household box fan.
+title: "Fluid Mechanics Dissection: Window Fan"
+description: Aerodynamic analysis of a household twin window fan.
 technologies:
   - Fusion 360
   - XFOIL
   - OpenFOAM
+  - VTK
 image: /assets/images/BoxFanMain.jpeg
 ---
 
