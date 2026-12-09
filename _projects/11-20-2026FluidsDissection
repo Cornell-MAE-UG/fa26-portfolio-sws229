@@ -8,7 +8,6 @@ technologies:
   - XFOIL
   - OpenFOAM
 image: /assets/images/BoxFanMain.jpeg
-file: /assets/images/BoxFanMain.jpeg
 ---
 
 As part of our fluid mechanics project, we disassembled a twin window fan to investigate how blade geometry influences airflow and aerodynamic performance. Through experimental airspeed measurements, Reynolds number calculations, and computational fluid dynamics (CFD) simulations using XFOIL and OpenFOAM, we analyzed the relationship between blade design, lift, drag, and volumetric airflow.
