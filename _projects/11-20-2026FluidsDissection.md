@@ -1,4 +1,3 @@
-
 ---
 layout: project
 title: "Fluid Mechanics Dissection: Window Fan"
